@@ -1,5 +1,13 @@
 # AI Disclosure
 
+## Revision after feedback
+
+After receiving feedback on Release 1, I reviewed the entire codebase so that I understand how each module works and how they depend on each other. I also changed how I use AI for this project: from this point on, I write the code myself and use Claude only to explain programming concepts, point me to the right tools and documentation, review code I have written, and help me read errors.
+
+All remaining changes in this revision were written by me, with Claude used only for explanations and review.
+
+## First Release
+
 I acknowledge the use of [Claude (Anthropic), model Claude Opus 5.5](https://claude.ai) to explain Python concepts and to generate most of the implementation of this budget manager: all five modules in `src/budget_manager/` (`models.py`, `validation.py`, `services.py`, `storage.py`, `cli.py`), the fixes to `pyproject.toml`, and a draft of this disclosure. Claude worked directly in my project folder, tested the code, and committed each change. Every AI-made commit carries a `Co-Authored-By: Claude` line, so its contributions can be seen in `git log`.
 
 The prompts used include:

@@ -1,11 +1,5 @@
-"""Command-line interaction: prompts in, text out. No business rules here.
-
-Every decision (is this input valid? what is the next id? what is the balance?)
-is delegated to services/validation; every file operation to storage. This
-module only asks, shows, and coordinates load -> change -> save.
-"""
-
 import argparse
+import sys
 from pathlib import Path
 
 from budget_manager import services, storage
@@ -21,25 +15,54 @@ MENU = """
 4) Quit"""
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Interactive personal budget manager.")
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="budget-manager",
+        description="Personal budget manager. Run without a command for the interactive menu.",
+    )
     parser.add_argument(
         "--file", type=Path, default=DEFAULT_FILE, help=f"CSV file to use (default: {DEFAULT_FILE})"
     )
-    path: Path = parser.parse_args(argv).file
+    commands = parser.add_subparsers(dest="command", metavar="COMMAND")
+
+    add = commands.add_parser("add", help="add one transaction and save it")
+    add.add_argument("--date", required=True, help="YYYY-MM-DD")
+    add.add_argument("--kind", required=True, help=" or ".join(k.value for k in Kind))
+    add.add_argument("--category", required=True, help=", ".join(sorted(CATEGORIES)))
+    add.add_argument("--amount", required=True, help="e.g. 18.50")
+    add.add_argument("--currency", required=True, help="ISO code, e.g. EUR")
+
+    commands.add_parser("list", help="list all transactions in date order")
+    commands.add_parser("report", help="show income, expenses and balance per currency")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    path: Path = args.file
 
     result = storage.load_transactions(path)
     if not result.ok:
-        # Refuse to continue: saving would rewrite the file without the bad
-        # rows, silently deleting data. The user fixes the file first.
-        print(f"Cannot open {path} — fix these rows first:")
+        print(f"Cannot open {path} — fix these rows first:", file=sys.stderr)
         for error in result.errors:
-            print(f"  {error}")
+            print(f"  {error}", file=sys.stderr)
         return 1
-
     transactions = result.transactions
-    print(f"Loaded {len(transactions)} transaction(s) from {path}.")
 
+    if args.command == "add":
+        raw = {field: getattr(args, field) for field in PROMPTS}
+        return 0 if save_new(transactions, raw, path) else 1
+    if args.command == "list":
+        show_list(transactions)
+        return 0
+    if args.command == "report":
+        show_report(transactions)
+        return 0
+    return run_menu(transactions, path)
+
+
+def run_menu(transactions: list[Transaction], path: Path) -> int:
+    print(f"Loaded {len(transactions)} transaction(s) from {path}.")
     try:
         while True:
             print(MENU)
@@ -55,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(f"'{choice}' is not an option — enter 1, 2, 3 or 4.")
     except (EOFError, KeyboardInterrupt):
-        print()  # Ctrl-D / Ctrl-C: exit cleanly; everything is already saved.
+        print()
         return 0
 
 
@@ -69,7 +92,6 @@ PROMPTS = {
 
 
 def ask(field: str) -> str:
-    """Prompt until the answer passes that field's validation rule."""
     while True:
         answer = input(PROMPTS[field])
         try:
@@ -80,17 +102,21 @@ def ask(field: str) -> str:
 
 
 def add_flow(transactions: list[Transaction], path: Path) -> list[Transaction]:
-    """Prompt for one transaction (each answer checked on entry); save immediately."""
     raw = {field: ask(field) for field in PROMPTS}
+    return save_new(transactions, raw, path) or transactions
+
+
+def save_new(
+    transactions: list[Transaction], raw: dict[str, str], path: Path
+) -> list[Transaction] | None:
     try:
         updated = services.add_transaction(transactions, raw)
     except ValidationError as error:
-        print("Not saved:")
+        print("Not saved:", file=sys.stderr)
         for problem in error.problems:
-            print(f"  - {problem}")
-        return transactions
+            print(f"  - {problem}", file=sys.stderr)
+        return None
 
-    # Save right away so the file always matches what the user has been told.
     storage.save_transactions(path, updated)
     print(f"Saved {updated[-1].id}.")
     return updated
@@ -113,7 +139,7 @@ def show_report(transactions: list[Transaction]) -> None:
     if not summaries:
         print("No transactions yet.")
         return
-    width = 34  # every line is this wide, so all amounts end in the same column
+    width = 34
     rule = "─" * width
 
     def line(label: str, amount) -> str:

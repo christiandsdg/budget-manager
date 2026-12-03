@@ -31,19 +31,50 @@ uv sync
 
 ## Running the program
 
-Run every command from the project root, the folder that contains `pyproject.toml`.
+Run every command from the project root, the folder that contains `pyproject.toml`. There are two ways to use the program: **commands** that do one thing and exit, or an **interactive menu**.
+
+By default, transactions are saved to `data/transactions.csv`. The file is created the first time you add a transaction. To use a different file, put `--file` *before* the command:
+
+```bash
+uv run budget-manager --file path/to/my-budget.csv list
+```
+
+### Commands
+
+| Command | What it does |
+|---------|--------------|
+| `add` | Validates one transaction, assigns the next id and saves it |
+| `list` | Lists all transactions in date order |
+| `report` | Shows income, expenses, balance and expenses by category, per currency |
+
+```bash
+uv run budget-manager add --date 2026-03-15 --kind expense --category food --amount 18.50 --currency EUR
+uv run budget-manager list
+uv run budget-manager report
+```
+
+`add` requires all five options. The values follow the same [input rules](#input-rules) as the menu. If any value is invalid, nothing is saved and every problem is listed:
+
+```
+$ uv run budget-manager add --date 2026-02-29 --kind expense --category food --amount 0 --currency EUR
+Not saved:
+  - date '2026-02-29' is not a real calendar date
+  - amount must be > 0
+```
+
+Use `--help` for details: `uv run budget-manager --help` or `uv run budget-manager add --help`.
+
+Exit codes: `0` means success, `1` means invalid input or a data file with errors, and `2` means the command was used incorrectly (for example, a missing option).
+
+### The menu
+
+Run the program without a command to open the interactive menu:
 
 ```bash
 uv run budget-manager
 ```
 
-By default, transactions are saved to `data/transactions.csv`. The file is created the first time you add a transaction. To use a different file:
-
-```bash
-uv run budget-manager --file path/to/my-budget.csv
 ```
-
-### The menu
 
 ```
 1) Add transaction

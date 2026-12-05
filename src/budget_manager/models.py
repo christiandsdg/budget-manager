@@ -7,7 +7,7 @@ input into a Transaction is the job of validation.py.
 
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal     #The project uses decimal to avoid float errors, which can add up over time.
 from enum import StrEnum
 
 
@@ -18,8 +18,8 @@ class Kind(StrEnum):
     INCOME = "income"
 
 
-# Controlled vocabulary for categories. Anything outside this set is rejected
-# at the boundary (validation.py) rather than silently mapped to "other".
+# These are the available categories. Anything outside this set is rejected. 
+# It's rejected at the boundary (validation.py) rather than silently mapped to the "other" category.
 CATEGORIES: frozenset[str] = frozenset(
     {
         "food",

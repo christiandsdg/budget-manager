@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from budget_manager.analysis import DataFileError, load_dataset
+from budget_manager.analysis import DataFileError, load_dataset, monthly_summary, overview
 
 DATA = Path(__file__).parent.parent / "data"
 SAMPLE = DATA / "sample_transactions.csv"
@@ -134,3 +134,56 @@ def test_missing_column_is_reported_by_name(tmp_path):
 
     with pytest.raises(DataFileError, match="missing column\\(s\\): currency"):
         load_dataset(path)
+
+
+# --- Overview and monthly summary ---------------------------------------------------
+# Expected totals worked out by hand from data/sample_transactions.csv.
+
+
+def as_records(frame):
+    return frame.to_dict("records")
+
+
+def test_overview_totals_each_currency_separately():
+    result = overview(load_dataset(SAMPLE).valid)
+
+    assert as_records(result) == [
+        {"currency": "EUR", "transactions": 24, "income": 7350.00, "expenses": 3935.35, "balance": 3414.65},
+        {"currency": "USD", "transactions": 2, "income": 300.00, "expenses": 45.00, "balance": 255.00},
+        {"currency": "XCG", "transactions": 1, "income": 500.00, "expenses": 0.00, "balance": 500.00},
+    ]
+
+
+def test_monthly_summary_per_currency_and_month():
+    result = monthly_summary(load_dataset(SAMPLE).valid)
+
+    assert as_records(result) == [
+        {"currency": "EUR", "month": "2026-01", "transactions": 7, "income": 2400.00, "expenses": 1238.90, "balance": 1161.10},
+        {"currency": "EUR", "month": "2026-02", "transactions": 8, "income": 2400.00, "expenses": 1329.50, "balance": 1070.50},
+        {"currency": "EUR", "month": "2026-03", "transactions": 9, "income": 2550.00, "expenses": 1366.95, "balance": 1183.05},
+        {"currency": "USD", "month": "2026-01", "transactions": 1, "income": 300.00, "expenses": 0.00, "balance": 300.00},
+        {"currency": "USD", "month": "2026-02", "transactions": 1, "income": 0.00, "expenses": 45.00, "balance": -45.00},
+        {"currency": "XCG", "month": "2026-03", "transactions": 1, "income": 500.00, "expenses": 0.00, "balance": 500.00},
+    ]
+
+
+def test_month_boundary_jan_31_and_feb_1_land_in_different_months(tmp_path):
+    path = tmp_path / "budget.csv"
+    path.write_text(
+        f"{HEADER}\nT001,2026-01-31,expense,food,10.00,EUR\nT002,2026-02-01,expense,food,20.00,EUR\n",
+        encoding="utf-8",
+    )
+
+    result = monthly_summary(load_dataset(path).valid)
+
+    assert list(result["month"]) == ["2026-01", "2026-02"]
+    assert list(result["expenses"]) == [10.00, 20.00]
+
+
+def test_summaries_of_no_valid_rows_are_empty(tmp_path):
+    path = tmp_path / "budget.csv"
+    path.write_text(f"{HEADER}\nT001,2026-01-01,expense,food,0,EUR\n", encoding="utf-8")
+    valid = load_dataset(path).valid  # the only row is invalid (amount 0)
+
+    assert overview(valid).empty
+    assert monthly_summary(valid).empty

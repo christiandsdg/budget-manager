@@ -1,7 +1,7 @@
 """Pandas analysis of a transaction file.
 
 Loads the CSV into a DataFrame and splits it into valid and
-invalid rows. Validation is not rewritten in pandas. Every row goes through
+invalid rows, then summarizes the valid rows per currency. Validation is not rewritten in pandas. Every row goes through
 the same gate as typed input and the Practice 1 loader
 (validation.build_transaction), so the rules cannot drift apart.
 
@@ -137,3 +137,37 @@ def _read_raw(path: Path) -> pd.DataFrame:
     # A row with too few values is padded with NaN; treat those cells as empty
     # so validation reports "<field> is required".
     return raw.fillna("")
+
+# --- Summaries -------------------------------------------------------------------
+# Every summary is grouped by currency first: there are no exchange rates, so
+# adding EUR and USD together would produce a meaningless number.
+# Totals are added up in whole cents (exact) and turned into money at the end.
+
+
+def overview(valid: pd.DataFrame) -> pd.DataFrame:
+    """One row per currency: number of transactions, income, expenses and balance."""
+    return _totals(valid, by=["currency"])
+
+
+def monthly_summary(valid: pd.DataFrame) -> pd.DataFrame:
+    """One row per currency and year-month (e.g. "2026-03"): income, expenses, balance."""
+    with_month = valid.assign(month=valid["date"].dt.strftime("%Y-%m"))
+    return _totals(with_month, by=["currency", "month"])
+
+
+def _totals(valid: pd.DataFrame, by: list[str]) -> pd.DataFrame:
+    """Group `valid` by the `by` columns and total income and expenses per group."""
+    # Derived columns: each row's amount counts as income OR as expense, the other is 0.
+    split = valid.assign(
+        income_cents=valid["amount_cents"].where(valid["kind"] == "income", 0),
+        expense_cents=valid["amount_cents"].where(valid["kind"] == "expense", 0),
+    )
+    totals = split.groupby(by, as_index=False).agg(
+        transactions=("id", "count"),
+        income=("income_cents", "sum"),
+        expenses=("expense_cents", "sum"),
+    )
+    totals["balance"] = totals["income"] - totals["expenses"]
+    for column in ["income", "expenses", "balance"]:
+        totals[column] = totals[column] / 100  # cents -> money, e.g. 95000 -> 950.0
+    return totals

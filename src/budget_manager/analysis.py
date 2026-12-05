@@ -1,0 +1,139 @@
+"""Pandas analysis of a transaction file.
+
+Loads the CSV into a DataFrame and splits it into valid and
+invalid rows. Validation is not rewritten in pandas. Every row goes through
+the same gate as typed input and the Practice 1 loader
+(validation.build_transaction), so the rules cannot drift apart.
+
+The original file is only ever read, never written.
+"""
+
+import warnings
+from dataclasses import dataclass
+from pathlib import Path
+
+import pandas as pd
+
+from budget_manager.models import FIELDS
+from budget_manager.storage import check_header
+from budget_manager.validation import ValidationError, build_transaction
+
+# Columns of the two DataFrames this module produces.
+VALID_COLUMNS = ["row", "id", "date", "kind", "category", "amount_cents", "currency"]
+INVALID_COLUMNS = ["row", "id", "reason"]
+
+
+class DataFileError(Exception):
+    """The file as a whole cannot be analysed (missing, empty, wrong columns).
+
+    Row-level problems are NOT raised: they are collected in Dataset.invalid
+    so the valid rows can still be analysed.
+    """
+
+
+@dataclass
+class Dataset:
+    """A loaded file, split into rows that can be analysed and rows that cannot."""
+
+    valid: pd.DataFrame  # VALID_COLUMNS, real types (datetime dates, integer cents)
+    invalid: pd.DataFrame  # INVALID_COLUMNS, one row per invalid record with every reason
+
+
+def load_dataset(path: Path) -> Dataset:
+    """Read `path`, validate every row, and return valid and invalid rows separately.
+
+    Raises DataFileError for problems with the whole file. Rows that fail
+    validation, and every row whose id appears more than once, go to `invalid`.
+    """
+    raw = _read_raw(path)
+
+    # Row number as a user sees it in a text editor: line 1 is the header,
+    # so the first data row (DataFrame index 0) is row 2.
+    raw["row"] = raw.index + 2
+    # Count each id the way validation normalizes it (" t003" and "T003" clash).
+    ids = raw["id"].str.strip().str.upper()
+    id_counts = ids.value_counts()
+
+    valid_records = []
+    invalid_records = []
+    for record, clean_id in zip(raw.to_dict("records"), ids):
+        problems = []
+        transaction = None
+        try:
+            transaction = build_transaction(record, row=record["row"])
+        except ValidationError as error:
+            problems.extend(error.problems)
+
+        # Duplicate policy: when two rows claim the same id there is no way to
+        # know which one is right, so ALL of them are excluded, not just the later ones.
+        if clean_id and id_counts[clean_id] > 1:
+            problems.append(f"duplicate id '{clean_id}' (appears {id_counts[clean_id]} times)")
+
+        if problems:
+            invalid_records.append(
+                {"row": record["row"], "id": record["id"], "reason": "; ".join(problems)}
+            )
+        else:
+            valid_records.append(
+                {
+                    "row": record["row"],
+                    "id": transaction.id,
+                    "date": transaction.date,
+                    "kind": transaction.kind.value,
+                    "category": transaction.category,
+                    # Whole cents keep money exact: amounts have at most 2 decimals.
+                    "amount_cents": int(transaction.amount * 100),
+                    "currency": transaction.currency,
+                }
+            )
+
+    valid = pd.DataFrame(valid_records, columns=VALID_COLUMNS)
+    valid["date"] = pd.to_datetime(valid["date"])
+    # Set the type explicitly so it is still int64 when there are no valid rows.
+    valid["amount_cents"] = valid["amount_cents"].astype("int64")
+    invalid = pd.DataFrame(invalid_records, columns=INVALID_COLUMNS)
+    return Dataset(valid=valid, invalid=invalid)
+
+
+def _read_raw(path: Path) -> pd.DataFrame:
+    """Read the file with every cell as text, exactly as written.
+
+    dtype=str and keep_default_na=False stop pandas from "helping": without
+    them "18.50" becomes a float, "" and "NA" become NaN, and a leading zero
+    disappears — the validation gate must see the text the user wrote.
+    """
+    if not path.exists():
+        raise DataFileError(f"File not found: {path}")
+    try:
+        with warnings.catch_warnings():
+            # If EVERY row has one extra value, pandas would silently use the
+            # first column as the index and shift all the others one place left
+            # ("id" would hold dates). index_col=False stops that, but pandas
+            # then only warns and drops the extra value — so make the warning an error.
+            warnings.simplefilter("error", pd.errors.ParserWarning)
+            raw = pd.read_csv(
+                path,
+                dtype=str,
+                keep_default_na=False,
+                index_col=False,
+                # utf-8-sig also accepts files saved by Excel, which start with a hidden BOM.
+                encoding="utf-8-sig",
+            )
+    except pd.errors.EmptyDataError:
+        raise DataFileError(f"{path} is empty (no header and no transactions)") from None
+    except (pd.errors.ParserError, pd.errors.ParserWarning) as error:
+        # A row has more values than the header has columns.
+        raise DataFileError(
+            f"{path} has a row with more values than the {len(FIELDS)} columns: {error}".strip()
+        ) from None
+
+    header_problems = check_header(list(raw.columns))
+    if header_problems:
+        raise DataFileError(f"{path} has a bad header: " + "; ".join(header_problems))
+    raw.columns = [name.strip().lower() for name in raw.columns]
+
+    if raw.empty:
+        raise DataFileError(f"{path} has a header but no transactions")
+    # A row with too few values is padded with NaN; treat those cells as empty
+    # so validation reports "<field> is required".
+    return raw.fillna("")

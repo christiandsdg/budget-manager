@@ -50,7 +50,7 @@ def load_transactions(path: Path) -> LoadResult:
         if reader.fieldnames is None:  # completely empty file
             return result
 
-        header_problems = _check_header(reader.fieldnames)
+        header_problems = check_header(reader.fieldnames)
         if header_problems:
             # Without the right columns no row can be read reliably.
             result.errors.append(ValidationError(header_problems, row=1))
@@ -104,8 +104,11 @@ def save_transactions(path: Path, transactions: list[Transaction]) -> None:
         raise
 
 
-def _check_header(fieldnames: list[str]) -> list[str]:
-    """Return problems with the header row (empty list if it is fine)."""
+def check_header(fieldnames: list[str]) -> list[str]:
+    """Return problems with the header row (empty list if it is fine).
+
+    Public because analysis.py applies the same column rules to pandas input.
+    """
     names = [name.strip().lower() for name in fieldnames]
     problems = []
     missing = [f for f in FIELDS if f not in names]

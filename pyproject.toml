@@ -7,7 +7,9 @@ authors = [
     { name = "Christian Da Silva De Goes", email = "234804319+christiandsdg@users.noreply.github.com" }
 ]
 requires-python = ">=3.14"
-dependencies = []
+dependencies = [
+    "pandas>=3.1.2",
+]
 
 [project.scripts]
 budget-manager = "budget_manager.cli:main"

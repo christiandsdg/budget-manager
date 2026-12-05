@@ -8,7 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from budget_manager.analysis import DataFileError, load_dataset, monthly_summary, overview
+from budget_manager.analysis import (
+    DataFileError,
+    expense_ranking,
+    load_dataset,
+    monthly_summary,
+    overview,
+)
 
 DATA = Path(__file__).parent.parent / "data"
 SAMPLE = DATA / "sample_transactions.csv"
@@ -187,3 +193,28 @@ def test_summaries_of_no_valid_rows_are_empty(tmp_path):
 
     assert overview(valid).empty
     assert monthly_summary(valid).empty
+
+
+# --- Expense ranking and category share --------------------------------------------
+# EUR expenses total 3935.35; that is the denominator for every EUR share.
+
+
+def test_expense_ranking_highest_first_with_shares():
+    result = expense_ranking(load_dataset(SAMPLE).valid)
+
+    assert as_records(result) == [
+        {"currency": "EUR", "category": "housing", "expenses": 2850.00, "share_pct": 72.42},  # 2850.00 / 3935.35
+        {"currency": "EUR", "category": "food", "expenses": 346.70, "share_pct": 8.81},
+        {"currency": "EUR", "category": "utilities", "expenses": 264.35, "share_pct": 6.72},
+        {"currency": "EUR", "category": "health", "expenses": 165.00, "share_pct": 4.19},
+        {"currency": "EUR", "category": "transport", "expenses": 163.80, "share_pct": 4.16},
+        {"currency": "EUR", "category": "entertainment", "expenses": 145.50, "share_pct": 3.70},
+        {"currency": "USD", "category": "other", "expenses": 45.00, "share_pct": 100.00},  # only USD expense
+    ]
+
+
+def test_income_is_not_part_of_the_ranking():
+    result = expense_ranking(load_dataset(SAMPLE).valid)
+
+    assert "salary" not in set(result["category"])
+    assert "XCG" not in set(result["currency"])  # XCG has income only, so no expenses to rank

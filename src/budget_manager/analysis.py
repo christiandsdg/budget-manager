@@ -171,3 +171,25 @@ def _totals(valid: pd.DataFrame, by: list[str]) -> pd.DataFrame:
     for column in ["income", "expenses", "balance"]:
         totals[column] = totals[column] / 100  # cents -> money, e.g. 95000 -> 950.0
     return totals
+
+
+def expense_ranking(valid: pd.DataFrame) -> pd.DataFrame:
+    """Total spending per category, highest first, with each category's share.
+
+    share_pct = category expenses / total expenses IN THE SAME CURRENCY * 100.
+    That denominator is the currency's total expenses from valid rows only.
+    If a currency's total expenses are 0, the share is missing (NaN) and is
+    shown as "N/A" instead of dividing by zero.
+    """
+    expenses = valid[valid["kind"] == "expense"]
+    ranking = expenses.groupby(["currency", "category"], as_index=False).agg(
+        expenses=("amount_cents", "sum")
+    )
+    # transform("sum") puts each currency's total next to every one of its rows.
+    currency_total = ranking.groupby("currency")["expenses"].transform("sum")
+    ranking["share_pct"] = (ranking["expenses"] / currency_total.where(currency_total != 0) * 100).round(2)
+    ranking["expenses"] = ranking["expenses"] / 100  # cents -> money
+    # Stable sort: categories with equal spending stay in alphabetical order.
+    return ranking.sort_values(
+        ["currency", "expenses"], ascending=[True, False], kind="stable", ignore_index=True
+    )

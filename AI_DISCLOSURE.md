@@ -18,6 +18,12 @@ Check 1. I ran analyze on data/sample_transactions.csv and added up January's EU
 
 Check 2. data/sample_invalid.csv has two rows with the id T003. Under my duplicate policy, I expected both to be excluded. Thus leaving 3 valid rows. The Practice 1 loader gave 4 valid rows, because it kept the first T003. The updated design was set up to exclude both copies, and it now reports 3 valid rows and lists both T003 rows as duplicates. A test checks this, `test_every_row_sharing_a_duplicate_id_is_excluded`.
 
+Explanation of monthly grouping: The monthly grouping functionality takes the date of each valid row and creates a new month column. It gives every row an income amount and an expense amount. One of them must always be zero by logic. It then groups them by currency and month and sums the income and expenses in each group. The balance is the income minus expenses. Sums are done in whole cents and then divided by 100 to prevent rounding errors. 
+
+Explanation of category percentages: The category percentage functionality uses expense rows only, ignoring income. It sums the expenses per currency and per category. The percentage is the category expense divided by the total for that currency, rounded to two decimals. If a currency's total is zero, the share appears as N/A instead of returning a dividing-by-zero error. The results are sorted in descending order within each currency. 
+
+Explanation of invalid row handling: For the invalid row handling functionality, the CSV is read with every cell as text, so pandas doesn't change values before checking. It stops with a clear error for a missing file, an empty one, no rows, or missing or misspelled columns. Every row is sent through `build transaction`, the same validation gate as before. A failing row gets to the invalid list with its row number and all its reasons. For a row whose ID appears more than once: all copies are excluded because they're ambiguous, and you can't know which one is right. Only the valid rows are then analyzed. The original file is only read and never changed. 
+
 
 
 ## Practice 1

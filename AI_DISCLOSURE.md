@@ -1,12 +1,18 @@
 # AI Disclosure
 
-## Revision after feedback
+## Practice 2
 
-After receiving feedback on Release 1, I reviewed the entire codebase so that I understand how each module works and how they depend on each other. I also changed how I use AI for this project: from this point on, I write the code myself and use Claude only to explain programming concepts, point me to the right tools and documentation, review code I have written, and help me read errors.
+After receiving feedback on Practice 1, I reviewed the entire codebase so that I understand how each module works and how they depend on each other.
 
-All remaining changes in this revision were written by me, with Claude used only for explanations and review.
+I used Claude Opus 5.5 in this project. I used it to plan which features were required for the new release, to assist in structuring and writing code, and to explain pandas concepts as I progressed. I also used AI to draft a new README. The interpretation section of README.md, the DESIGN.md file, and the Practice 2 section of AI_DISCLOSURE.md are MY OWN WRITING. 
 
-## First Release
+Check 1. I ran analyze on data/sample_transactions.csv and added up January's EUR expenses by hand. I expected 950.00 + 62.40 + 54.60 + 88.15 + 35.00 + 48.75 = 1,238.90 and a balance of 2,400.00 − 1,238.90 = 1,161.10. The monthly summary showed exactly 1,238.90 and 1,161.10, so no correction was needed.
+
+Check 2. data/sample_invalid.csv has two rows with the id T003. Under my duplicate policy, I expected both to be excluded. Thus leaving 3 valid rows. The Practice 1 loader gave 4 valid rows, because it kept the first T003. The updated design was set up to exclude both copies, and it now reports 3 valid rows and lists both T003 rows as duplicates. A test checks this, `test_every_row_sharing_a_duplicate_id_is_excluded`.
+
+
+
+## Practice 1
 
 I acknowledge the use of [Claude (Anthropic), model Claude Opus 5.5](https://claude.ai) to explain Python concepts and to generate most of the implementation of this budget manager: all five modules in `src/budget_manager/` (`models.py`, `validation.py`, `services.py`, `storage.py`, `cli.py`), the fixes to `pyproject.toml`, and a draft of this disclosure. Claude worked directly in my project folder, tested the code, and committed each change. Every AI-made commit carries a `Co-Authored-By: Claude` line, so its contributions can be seen in `git log`.
 

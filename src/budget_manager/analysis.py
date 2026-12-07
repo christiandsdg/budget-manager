@@ -227,3 +227,27 @@ def filter_transactions(
         keep &= valid["category"] == category
 
     return valid[keep].reset_index(drop=True)
+
+
+# --- Export -----------------------------------------------------------------------------
+
+EXPORT_FILES = ("monthly_summary.csv", "expense_ranking.csv", "invalid_rows.csv")
+
+
+def export_reports(data: Dataset, out_dir: Path, source: Path) -> list[Path]:
+    """Write the monthly summary, expense ranking and invalid rows as CSV files.
+
+    Refuses to write any file that is the source file, so the original data
+    can never be overwritten. Returns the paths written.
+    """
+    targets = [out_dir / name for name in EXPORT_FILES]
+    for target in targets:
+        if target.resolve() == source.resolve():
+            raise ValueError(f"refusing to overwrite the source file {source}")
+
+    tables = [monthly_summary(data.valid), expense_ranking(data.valid), data.invalid]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for table, target in zip(tables, targets):
+        # Money always with 2 decimals; a missing share (no expenses) written as N/A.
+        table.to_csv(target, index=False, float_format="%.2f", na_rep="N/A")
+    return targets

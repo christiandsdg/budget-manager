@@ -2,7 +2,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from budget_manager import services, storage
+from budget_manager import analysis, services, storage
 from budget_manager.models import CATEGORIES, Kind, Transaction
 from budget_manager.validation import ValidationError, parse_field
 
@@ -34,12 +34,28 @@ def build_parser() -> argparse.ArgumentParser:
 
     commands.add_parser("list", help="list all transactions in date order")
     commands.add_parser("report", help="show income, expenses and balance per currency")
+
+    # Release 2 (pandas). These read the file but never write to it, and they
+    # still work when some rows are invalid: those rows are listed and skipped.
+    commands.add_parser(
+        "analyze", help="overview, monthly summary and expense ranking (pandas)"
+    )
+    filter_ = commands.add_parser("filter", help="show transactions for a month and/or category")
+    filter_.add_argument("--month", help="year-month, e.g. 2026-03")
+    filter_.add_argument("--category", help=", ".join(sorted(CATEGORIES)))
+    export = commands.add_parser("export", help="save the summaries as CSV files")
+    export.add_argument(
+        "--out-dir", type=Path, default=Path("reports"), help="folder to write to (default: reports)"
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     path: Path = args.file
+
+    if args.command in ("analyze", "filter", "export"):
+        return run_analysis(args)
 
     result = storage.load_transactions(path)
     if not result.ok:
@@ -59,6 +75,60 @@ def main(argv: list[str] | None = None) -> int:
         show_report(transactions)
         return 0
     return run_menu(transactions, path)
+
+
+def run_analysis(args: argparse.Namespace) -> int:
+    """Run one of the pandas commands. Returns the exit code."""
+    try:
+        data = analysis.load_dataset(args.file)
+        if args.command == "analyze":
+            show_analysis(data)
+        elif args.command == "filter":
+            show_filtered(data, args.month, args.category)
+        else:
+            written = analysis.export_reports(data, args.out_dir, source=args.file)
+            for target in written:
+                print(f"Wrote {target}")
+    except (analysis.DataFileError, ValueError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def show_analysis(data: analysis.Dataset) -> None:
+    show_invalid(data.invalid)
+    if data.valid.empty:
+        print("No valid transactions to analyze.")
+        return
+    show_table("Overview (per currency)", analysis.overview(data.valid))
+    show_table("Monthly summary", analysis.monthly_summary(data.valid))
+    ranking = analysis.expense_ranking(data.valid)
+    show_table("Expense ranking (share = % of that currency's total expenses)", ranking)
+    for currency in sorted(set(data.valid["currency"]) - set(ranking["currency"])):
+        print(f"{currency}: category share N/A (no expenses)")
+
+
+def show_filtered(data: analysis.Dataset, month: str | None, category: str | None) -> None:
+    show_invalid(data.invalid)
+    rows = analysis.filter_transactions(data.valid, month=month, category=category)
+    if rows.empty:
+        print("No transactions match that filter.")
+        return
+    readable = rows.assign(
+        date=rows["date"].dt.strftime("%Y-%m-%d"), amount=rows["amount_cents"] / 100
+    )[["id", "date", "kind", "category", "amount", "currency"]]
+    show_table(f"{len(rows)} matching transaction(s)", readable)
+    show_table("Totals for this selection", analysis.overview(rows))
+
+
+def show_invalid(invalid) -> None:
+    if not invalid.empty:
+        show_table(f"Skipped {len(invalid)} invalid row(s)", invalid)
+
+
+def show_table(title: str, table) -> None:
+    print(f"\n{title}")
+    print(table.to_string(index=False, float_format="{:,.2f}".format, na_rep="N/A"))
 
 
 def run_menu(transactions: list[Transaction], path: Path) -> int:

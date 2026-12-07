@@ -6,11 +6,13 @@ see the comments next to each assertion.
 
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from budget_manager.analysis import (
     DataFileError,
     expense_ranking,
+    export_reports,
     filter_transactions,
     load_dataset,
     monthly_summary,
@@ -262,3 +264,44 @@ def test_filter_rejects_badly_written_month(month):
 def test_filter_rejects_unknown_category():
     with pytest.raises(ValueError, match="unknown category 'groceries'"):
         filter_transactions(load_dataset(SAMPLE).valid, category="groceries")
+
+
+# --- Export ---------------------------------------------------------------------------
+
+
+def test_exported_files_read_back_with_the_same_numbers(tmp_path):
+    data = load_dataset(SAMPLE)
+
+    export_reports(data, tmp_path, source=SAMPLE)
+    monthly = pd.read_csv(tmp_path / "monthly_summary.csv", dtype={"month": str})
+    ranking = pd.read_csv(tmp_path / "expense_ranking.csv")
+
+    assert list(monthly.columns) == ["currency", "month", "transactions", "income", "expenses", "balance"]
+    assert as_records(monthly) == as_records(monthly_summary(data.valid))
+    assert as_records(ranking) == as_records(expense_ranking(data.valid))
+
+
+def test_export_writes_money_with_two_decimals(tmp_path):
+    export_reports(load_dataset(SAMPLE), tmp_path, source=SAMPLE)
+
+    first_row = (tmp_path / "monthly_summary.csv").read_text(encoding="utf-8").splitlines()[1]
+    assert first_row == "EUR,2026-01,7,2400.00,1238.90,1161.10"
+
+
+def test_export_lists_the_invalid_rows(tmp_path):
+    export_reports(load_dataset(INVALID), tmp_path, source=INVALID)
+
+    invalid = pd.read_csv(tmp_path / "invalid_rows.csv")
+    assert list(invalid["row"]) == list(range(4, 16))
+
+
+def test_export_refuses_to_overwrite_the_source_file(tmp_path):
+    source = tmp_path / "monthly_summary.csv"  # same name as one of the exports
+    source.write_text(SAMPLE.read_text(encoding="utf-8"), encoding="utf-8")
+    before = source.read_bytes()
+
+    with pytest.raises(ValueError, match="refusing to overwrite"):
+        export_reports(load_dataset(source), tmp_path, source=source)
+
+    assert source.read_bytes() == before
+    

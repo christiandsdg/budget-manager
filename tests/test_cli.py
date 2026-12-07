@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from budget_manager.cli import main
@@ -61,3 +63,56 @@ def test_no_command_opens_the_menu(tmp_path, monkeypatch, capsys):
 
     assert main(["--file", str(tmp_path / "budget.csv")]) == 0
     assert "1) Add transaction" in capsys.readouterr().out
+
+
+# --- Release 2 commands (pandas) ----------------------------------------------------
+
+SAMPLE = Path(__file__).parent.parent / "data" / "sample_transactions.csv"
+INVALID = Path(__file__).parent.parent / "data" / "sample_invalid.csv"
+
+
+def test_analyze_prints_all_three_summaries(capsys):
+    assert main(["--file", str(SAMPLE), "analyze"]) == 0
+
+    out = capsys.readouterr().out
+    assert "Overview (per currency)" in out
+    assert "3,414.65" in out  # EUR balance
+    assert "Monthly summary" in out
+    assert "Expense ranking" in out
+    assert "XCG: category share N/A (no expenses)" in out
+
+
+def test_analyze_lists_invalid_rows_and_still_analyzes_the_rest(capsys):
+    assert main(["--file", str(INVALID), "analyze"]) == 0
+
+    out = capsys.readouterr().out
+    assert "Skipped 12 invalid row(s)" in out
+    assert "Overview (per currency)" in out
+
+
+def test_filter_command(capsys):
+    assert main(["--file", str(SAMPLE), "filter", "--month", "2026-03", "--category", "food"]) == 0
+
+    out = capsys.readouterr().out
+    assert "2 matching transaction(s)" in out
+    assert "124.45" in out
+
+
+def test_filter_with_bad_month_is_an_error(capsys):
+    assert main(["--file", str(SAMPLE), "filter", "--month", "2026-3"]) == 1
+    assert "YYYY-MM" in capsys.readouterr().err
+
+
+def test_export_command_writes_three_files(tmp_path, capsys):
+    assert main(["--file", str(SAMPLE), "export", "--out-dir", str(tmp_path)]) == 0
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "expense_ranking.csv",
+        "invalid_rows.csv",
+        "monthly_summary.csv",
+    ]
+
+
+def test_analyze_missing_file_is_an_error(tmp_path, capsys):
+    assert main(["--file", str(tmp_path / "nope.csv"), "analyze"]) == 1
+    assert "File not found" in capsys.readouterr().err

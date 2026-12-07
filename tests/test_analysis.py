@@ -11,6 +11,7 @@ import pytest
 from budget_manager.analysis import (
     DataFileError,
     expense_ranking,
+    filter_transactions,
     load_dataset,
     monthly_summary,
     overview,
@@ -218,3 +219,46 @@ def test_income_is_not_part_of_the_ranking():
 
     assert "salary" not in set(result["category"])
     assert "XCG" not in set(result["currency"])  # XCG has income only, so no expenses to rank
+
+
+# --- Filtered view ------------------------------------------------------------------
+
+
+def test_filter_by_month_and_category():
+    valid = load_dataset(SAMPLE).valid
+
+    result = filter_transactions(valid, month="2026-03", category="food")
+
+    assert list(result["id"]) == ["T019", "T023"]  # the two March food expenses
+    assert result["amount_cents"].sum() == 12445  # 58.35 + 66.10 = 124.45
+
+
+def test_filter_by_month_only_or_category_only():
+    valid = load_dataset(SAMPLE).valid
+
+    assert len(filter_transactions(valid, month="2026-02")) == 9
+    assert list(filter_transactions(valid, category="health")["id"]) == ["T011", "T021"]
+    assert len(filter_transactions(valid)) == 27  # no filter: every valid row
+
+
+def test_filter_input_is_cleaned_like_typed_input():
+    valid = load_dataset(SAMPLE).valid
+
+    assert list(filter_transactions(valid, category=" Health ")["id"]) == ["T011", "T021"]
+
+
+def test_filter_with_no_matches_is_empty_not_an_error():
+    valid = load_dataset(SAMPLE).valid
+
+    assert filter_transactions(valid, month="2025-12").empty
+
+
+@pytest.mark.parametrize("month", ["2026-3", "2026-13", "03-2026", "2026-03-01"])
+def test_filter_rejects_badly_written_month(month):
+    with pytest.raises(ValueError, match="YYYY-MM"):
+        filter_transactions(load_dataset(SAMPLE).valid, month=month)
+
+
+def test_filter_rejects_unknown_category():
+    with pytest.raises(ValueError, match="unknown category 'groceries'"):
+        filter_transactions(load_dataset(SAMPLE).valid, category="groceries")

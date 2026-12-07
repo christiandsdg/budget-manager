@@ -8,13 +8,14 @@ the same gate as typed input and the Practice 1 loader
 The original file is only ever read, never written.
 """
 
+import re
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
 
-from budget_manager.models import FIELDS
+from budget_manager.models import CATEGORIES, FIELDS
 from budget_manager.storage import check_header
 from budget_manager.validation import ValidationError, build_transaction
 
@@ -193,3 +194,36 @@ def expense_ranking(valid: pd.DataFrame) -> pd.DataFrame:
     return ranking.sort_values(
         ["currency", "expenses"], ascending=[True, False], kind="stable", ignore_index=True
     )
+
+
+# --- Filtered view ----------------------------------------------------------------
+
+MONTH_PATTERN = re.compile(r"\d{4}-(0[1-9]|1[0-2])")  # "2026-03"; month 01-12
+
+
+def filter_transactions(
+    valid: pd.DataFrame, month: str | None = None, category: str | None = None
+) -> pd.DataFrame:
+    """Valid rows for one year-month and/or one category (None = no filter on that).
+
+    The result has the same columns as `valid`, so it can be summarized too
+    (e.g. overview(filter_transactions(valid, month="2026-03"))).
+    Raises ValueError for a badly written month or an unknown category.
+    """
+    keep = pd.Series(True, index=valid.index)  # start with every row selected
+
+    if month is not None:
+        month = month.strip()
+        if not MONTH_PATTERN.fullmatch(month):
+            raise ValueError(f"month '{month}' must be in YYYY-MM format, e.g. 2026-03")
+        keep &= valid["date"].dt.strftime("%Y-%m") == month
+
+    if category is not None:
+        category = category.strip().lower()
+        if category not in CATEGORIES:
+            raise ValueError(
+                f"unknown category '{category}'; choose from {', '.join(sorted(CATEGORIES))}"
+            )
+        keep &= valid["category"] == category
+
+    return valid[keep].reset_index(drop=True)

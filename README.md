@@ -1,23 +1,10 @@
 # Personal Budget Manager
 
-A command-line budget manager written in Python. You record income and expenses, list them in date order, and get a report with income, expenses, balance and a per-category breakdown. Each currency is reported separately. All data is kept in a plain CSV file you can open in any spreadsheet program.
-
-## Requirements
-
-- Python 3.14 or newer
-- [uv](https://docs.astral.sh/uv/) (manages the Python version, virtual environment and dependencies)
-
-Install uv if you don't have it:
-
-```bash
-# macOS / Linux
-curl -LsSf https://astral.sh/uv/install.sh | sh
-
-# Windows (PowerShell)
-powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-```
+A command-line budget manager in Python. It records income and expenses in a CSV file and, since Release 2, analyzes that file with pandas: it checks the data, lists invalid rows, and shows summaries per currency.
 
 ## Setup
+
+You need [uv](https://docs.astral.sh/uv/). Then:
 
 ```bash
 git clone https://github.com/christiandsdg/budget-manager.git
@@ -25,130 +12,133 @@ cd budget-manager
 uv sync
 ```
 
-`uv sync` creates a `.venv` folder in the project, installs Python 3.14 there if needed, and installs the package along with its development dependencies (pytest). You don't need to activate the environment, because every command below goes through `uv run`.
+`uv sync` installs Python 3.14, pandas and pytest into the project. Run every command below from the project folder.
 
-> If you see a warning that `VIRTUAL_ENV ... does not match the project environment`, a different virtual environment is active in your shell. Run `deactivate` and try again.
+## Commands
 
-## Running the program
-
-Run every command from the project root, the folder that contains `pyproject.toml`. There are two ways to use the program: **commands** that do one thing and exit, or an **interactive menu**.
-
-By default, transactions are saved to `data/transactions.csv`. The file is created the first time you add a transaction. To use a different file, put `--file` *before* the command:
+### Analyze a file
 
 ```bash
-uv run budget-manager --file path/to/my-budget.csv list
+uv run budget-manager --file data/sample_transactions.csv analyze
 ```
 
-### Commands
+```
+Overview (per currency)
+currency  transactions   income  expenses  balance
+     EUR            24 7,350.00  3,935.35 3,414.65
+     USD             2   300.00     45.00   255.00
+     XCG             1   500.00      0.00   500.00
 
-| Command | What it does |
-|---------|--------------|
-| `add` | Validates one transaction, assigns the next id and saves it |
-| `list` | Lists all transactions in date order |
-| `report` | Shows income, expenses, balance and expenses by category, per currency |
+Monthly summary
+currency   month  transactions   income  expenses  balance
+     EUR 2026-01             7 2,400.00  1,238.90 1,161.10
+     EUR 2026-02             8 2,400.00  1,329.50 1,070.50
+     EUR 2026-03             9 2,550.00  1,366.95 1,183.05
+     USD 2026-01             1   300.00      0.00   300.00
+     USD 2026-02             1     0.00     45.00   -45.00
+     XCG 2026-03             1   500.00      0.00   500.00
+
+Expense ranking (share = % of that currency's total expenses)
+currency      category  expenses  share_pct
+     EUR       housing  2,850.00      72.42
+     EUR          food    346.70       8.81
+     EUR     utilities    264.35       6.72
+     EUR        health    165.00       4.19
+     EUR     transport    163.80       4.16
+     EUR entertainment    145.50       3.70
+     USD         other     45.00     100.00
+XCG: category share N/A (no expenses)
+```
+
+- Currencies are never added together. Every total is per currency.
+- **Category share** = category expenses ÷ total expenses in that currency × 100. If a currency has no expenses, the share is N/A.
+
+A file with problems still works. Invalid rows are listed with the reason, and only valid rows are analyzed:
+
+```bash
+uv run budget-manager --file data/sample_invalid.csv analyze
+```
+
+```
+Skipped 12 invalid row(s)
+ row   id                                                                                                            reason
+   4 T003                                                                             duplicate id 'T003' (appears 2 times)
+   5 T003                                                                             duplicate id 'T003' (appears 2 times)
+   6 T004                                                                     date '2026-02-30' is not a real calendar date
+...
+```
+
+### Filter transactions
+
+By year-month, by category, or both:
+
+```bash
+uv run budget-manager --file data/sample_transactions.csv filter --month 2026-03 --category food
+```
+
+```
+2 matching transaction(s)
+  id       date    kind category  amount currency
+T019 2026-03-04 expense     food   58.35      EUR
+T023 2026-03-19 expense     food   66.10      EUR
+
+Totals for this selection
+currency  transactions  income  expenses  balance
+     EUR             2    0.00    124.45  -124.45
+```
+
+### Export the reports
+
+```bash
+uv run budget-manager --file data/sample_transactions.csv export --out-dir reports
+```
+
+This writes `monthly_summary.csv`, `expense_ranking.csv` and `invalid_rows.csv` to `reports/`. It never overwrites the input file. The files in [`reports/`](reports) were made with this command.
+
+### Practice 1 commands
 
 ```bash
 uv run budget-manager add --date 2026-03-15 --kind expense --category food --amount 18.50 --currency EUR
 uv run budget-manager list
 uv run budget-manager report
+uv run budget-manager          # interactive menu
 ```
 
-`add` requires all five options. The values follow the same [input rules](#input-rules) as the menu. If any value is invalid, nothing is saved and every problem is listed:
+Without `--file`, the program uses `data/transactions.csv`.
 
-```
-$ uv run budget-manager add --date 2026-02-29 --kind expense --category food --amount 0 --currency EUR
-Not saved:
-  - date '2026-02-29' is not a real calendar date
-  - amount must be > 0
-```
+## Data rules
 
-Use `--help` for details: `uv run budget-manager --help` or `uv run budget-manager add --help`.
+| Field    | Rule |
+|----------|------|
+| id       | `T` and at least three digits, e.g. `T001` |
+| date     | `YYYY-MM-DD`, a real date |
+| kind     | `expense` or `income` |
+| category | `entertainment`, `food`, `health`, `housing`, `other`, `salary`, `transport` or `utilities` |
+| amount   | greater than 0, at most 2 decimals, `.` as the decimal separator |
+| currency | a valid ISO 4217 code, e.g. `EUR` |
 
-Exit codes: `0` means success, `1` means invalid input or a data file with errors, and `2` means the command was used incorrectly (for example, a missing option).
+- **Duplicate ids:** if two rows share an id, **both** are excluded, because there's no way to know which one is right.
+- **Missing file, empty file or missing columns:** the analysis stops with a clear error message.
+- The analysis only reads the file. It never changes it.
 
-### The menu
-
-Run the program without a command to open the interactive menu:
+## Tests
 
 ```bash
-uv run budget-manager
+uv run pytest
 ```
 
-```
+## Known limitations
 
-```
-1) Add transaction
-2) List transactions
-3) Report
-4) Quit
-```
+- No currency conversion, so there's no total across currencies.
+- Only amounts with up to 2 decimals.
+- Categories aren't tied to kinds, so an expense in `salary` is accepted.
+- Excluding all copies of a duplicate id also removes the correct copy until the file is fixed.
+- The sample data is small and made up.
 
-- **Add transaction** asks for the date, kind, category, amount and currency. Each answer is checked as soon as you type it, and you're asked again if it's invalid. The transaction is given the next id (`T001`, `T002`, ...) and saved to the file immediately.
-- **List transactions** shows every transaction in date order.
-- **Report** shows totals for each currency:
+## Interpretation
 
-  ```
-  EUR · 2 transactions
-  ──────────────────────────────────
-  Income                    2,000.00
-  Expenses                    900.00
-    housing                   900.00
-  ──────────────────────────────────
-  Balance                   1,100.00
-  ```
+I have two findings which originate from the analyze output above. The first finding is that a significant majority of EUR spending consists of housing costs, at 72.42%. The next greatest category is food at only 8.81%. My second finding is that expenses slowly rose month-over-month. Expenses rose 10.3% from January to March. A limitation of the dataset is its size, at only 27 transactions. This is not enough for the observed trends to be statistically significant. 
 
-- **Quit** exits. You can also press Ctrl-C or Ctrl-D at any time. Nothing is lost, because every transaction is saved as soon as it's added.
+## Submitted version
 
-### Input rules
-
-| Field    | Rule | Example |
-|----------|------|---------|
-| date     | `YYYY-MM-DD`, must be a real calendar date | `2026-03-15` |
-| kind     | `expense` or `income` | `expense` |
-| category | one of `entertainment`, `food`, `health`, `housing`, `other`, `salary`, `transport`, `utilities` | `food` |
-| amount   | greater than 0, at most 2 decimal places, `.` as the decimal separator | `18.50` |
-| currency | an active ISO 4217 code | `EUR` |
-
-Leading and trailing spaces are removed, and upper/lower case doesn't matter (`eur` is stored as `EUR`).
-
-## Data file
-
-Transactions are stored as CSV with this header:
-
-```
-id,date,kind,category,amount,currency
-T001,2026-03-01,income,salary,2000.00,EUR
-T002,2026-03-05,expense,housing,900.00,EUR
-```
-
-You can edit the file by hand or in a spreadsheet program. When the program starts, it checks every row against the same rules as typed input. If any row is invalid, or a column is missing or misspelled, or an id appears twice, the program lists each problem with its row number and refuses to open the file until you fix it. This is deliberate: every save rewrites the whole file, so continuing would silently delete the bad rows.
-
-Saves are atomic. The data is written to a temporary file first and then swapped into place, so a crash during a save never leaves a half-written file.
-
-## Running the tests
-
-```bash
-uv run pytest        # run all tests
-uv run pytest -v     # list each test with PASSED / FAILED
-```
-
-The tests are in the `tests/` folder.
-
-## Project structure
-
-```
-budget-manager/
-├── src/budget_manager/
-│   ├── models.py       # Transaction dataclass, allowed categories and currencies
-│   ├── validation.py   # turns raw text into a Transaction, or reports what's wrong
-│   ├── services.py     # add, list and summarize (pure functions, no I/O)
-│   ├── storage.py      # read and write the CSV file
-│   └── cli.py          # menu, prompts and output
-├── tests/              # automated tests (pytest)
-├── data/               # default location of transactions.csv
-├── DESIGN.md           # key design decision
-├── AI_DISCLOSURE.md
-└── pyproject.toml
-```
-
-See [DESIGN.md](DESIGN.md) for why every transaction, whether typed or loaded from the file, passes through the same validation function.
+*To be added: commit id.*

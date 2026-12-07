@@ -4,7 +4,15 @@
 
 After receiving feedback on Practice 1, I reviewed the entire codebase so that I understand how each module works and how they depend on each other.
 
-I used Claude Opus 5.5 in this project. I used it to plan which features were required for the new release, to assist in structuring and writing code, and to explain pandas concepts as I progressed. I also used AI to draft a new README. The interpretation section of README.md, the DESIGN.md file, and the Practice 2 section of AI_DISCLOSURE.md are MY OWN WRITING. 
+I used Claude Opus 5.5 to plan the new release, explain pandas concepts, and write code and documentation.
+
+Claude assisted with writing `analysis.py`. This includes the functions `load_dataset`, `overview`, `monthly_summary`, `expense_ranking`, `filter_transactions` and `export_reports`. It also includes the helpers `_read_raw` and `_totals`, the `Dataset` class and the `DataFileError` exception.
+
+In `cli.py`, Claude assisted with writing the `analyze`, `filter` and `export` commands. The functions behind them are `run_analysis`, `show_analysis`, `show_filtered`, `show_invalid` and `show_table`.
+
+Claude also assisted with writing the tests in `test_analysis.py` and the Release 2 tests in `test_cli.py`. It created both sample CSV files in `data/`. It wrote a draft of the README and this disclosure. 
+
+I made the design decisions. I chose to reuse the existing validation function instead of rewriting the rules in pandas. I chose to exclude every row that shares an id. I wrote the Interpretation section of the README and DESIGN.md myself. 
 
 Check 1. I ran analyze on data/sample_transactions.csv and added up January's EUR expenses by hand. I expected 950.00 + 62.40 + 54.60 + 88.15 + 35.00 + 48.75 = 1,238.90 and a balance of 2,400.00 − 1,238.90 = 1,161.10. The monthly summary showed exactly 1,238.90 and 1,161.10, so no correction was needed.
 
